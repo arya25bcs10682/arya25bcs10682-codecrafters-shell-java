@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
+    private static int nextJobId = 1;
+
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
 
@@ -31,6 +33,17 @@ public class Main {
             }
 
             List<String> tokens = parseArguments(input);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+
+            // Check if the command should run in the background
+            boolean isBackground = false;
+            if (tokens.get(tokens.size() - 1).equals("&")) {
+                isBackground = true;
+                tokens.remove(tokens.size() - 1);
+            }
+
             if (tokens.isEmpty()) {
                 continue;
             }
@@ -136,7 +149,7 @@ public class Main {
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
                 } else if (command.equals("jobs")) {
-                    // Empty implementation for this stage
+                    // Empty implementation remains valid
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
                     
@@ -200,7 +213,16 @@ public class Main {
                             }
                             
                             Process process = processBuilder.start();
-                            process.waitFor();
+                            
+                            if (isBackground) {
+                                // Print job format information: [jobId] pid
+                                long pid = process.pid();
+                                System.out.println("[" + nextJobId + "] " + pid);
+                                nextJobId++;
+                                // Intentionally bypass process.waitFor() to keep it running asynchronously
+                            } else {
+                                process.waitFor();
+                            }
                         } catch (IOException | InterruptedException e) {
                             System.err.println(command + ": command not found");
                         }
