@@ -3,7 +3,7 @@ import java.util.Scanner;
 public class Main {
     public static void main(String[] args) {
         // Create a scanner to read user input from the standard input stream
-        Scanner scanner = new Scanner(System.util.in);
+        Scanner scanner = new Scanner(System.in);
 
         while (true) {
             // Display the prompt with a trailing space
