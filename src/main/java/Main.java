@@ -1,5 +1,7 @@
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -33,73 +35,125 @@ public class Main {
                 continue;
             }
 
-            String command = tokens.get(0);
+            String redirectFile = null;
+            int redirectIndex = -1;
 
-            if (command.equals("echo")) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 1; i < tokens.size(); i++) {
-                    sb.append(tokens.get(i));
-                    if (i < tokens.size() - 1) {
-                        sb.append(" ");
+            for (int i = 0; i < tokens.size(); i++) {
+                String token = tokens.get(i);
+                if (token.equals(">") || token.equals("1>")) {
+                    if (i + 1 < tokens.size()) {
+                        redirectFile = tokens.get(i + 1);
+                        redirectIndex = i;
+                        break;
                     }
                 }
-                System.out.println(sb.toString());
-            } else if (command.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
-            } else if (command.equals("cd")) {
-                String targetPath = tokens.size() > 1 ? tokens.get(1) : "";
-                
-                if (targetPath.equals("~")) {
-                    String homeDir = System.getenv("HOME");
-                    if (homeDir != null) {
-                        targetPath = homeDir;
-                    }
-                }
+            }
 
-                Path currentPath = Paths.get(System.getProperty("user.dir"));
-                Path resolvedPath = currentPath.resolve(targetPath).normalize();
-                File directory = resolvedPath.toFile();
-                
-                if (directory.exists() && directory.isDirectory()) {
-                    System.setProperty("user.dir", directory.getAbsolutePath());
-                } else {
-                    System.out.println("cd: " + targetPath + ": No such file or directory");
-                }
-            } else if (command.equals("type")) {
-                String commandToCheck = tokens.size() > 1 ? tokens.get(1) : "";
-                
-                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd")) {
-                    System.out.println(commandToCheck + " is a shell builtin");
-                } else {
-                    String fullPath = findInPath(commandToCheck);
-                    if (fullPath != null) {
-                        System.out.println(commandToCheck + " is " + fullPath);
-                    } else {
-                        System.out.println(commandToCheck + ": not found");
-                    }
-                }
+            List<String> commandTokens;
+            if (redirectIndex != -1) {
+                commandTokens = tokens.subList(0, redirectIndex);
             } else {
-                String fullPath = findInPath(command);
+                commandTokens = tokens;
+            }
 
-                if (fullPath != null) {
-                    try {
-                        List<String> commandWithArgs = new ArrayList<>();
-                        commandWithArgs.add(command);
-                        for (int i = 1; i < tokens.size(); i++) {
-                            commandWithArgs.add(tokens.get(i));
+            if (commandTokens.isEmpty()) {
+                continue;
+            }
+
+            String command = commandTokens.get(0);
+
+            PrintStream originalOut = System.out;
+            PrintStream fileOut = null;
+
+            if (redirectFile != null) {
+                try {
+                    File file = new File(redirectFile);
+                    File parent = file.getParentFile();
+                    if (parent != null && !parent.exists()) {
+                        parent.mkdirs();
+                    }
+                    fileOut = new PrintStream(new FileOutputStream(file, false));
+                    System.setOut(fileOut);
+                } catch (IOException e) {
+                    System.err.println("Failed to redirect output: " + e.getMessage());
+                    continue;
+                }
+            }
+
+            try {
+                if (command.equals("echo")) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 1; i < commandTokens.size(); i++) {
+                        sb.append(commandTokens.get(i));
+                        if (i < commandTokens.size() - 1) {
+                            sb.append(" ");
                         }
+                    }
+                    System.out.println(sb.toString());
+                } else if (command.equals("pwd")) {
+                    System.out.println(System.getProperty("user.dir"));
+                } else if (command.equals("cd")) {
+                    String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
+                    
+                    if (targetPath.equals("~")) {
+                        String homeDir = System.getenv("HOME");
+                        if (homeDir != null) {
+                            targetPath = homeDir;
+                        }
+                    }
 
-                        ProcessBuilder processBuilder = new ProcessBuilder(commandWithArgs);
-                        processBuilder.directory(new File(System.getProperty("user.dir")));
-                        processBuilder.environment().put("PATH", System.getenv("PATH"));
-                        processBuilder.inheritIO();
-                        Process process = processBuilder.start();
-                        process.waitFor();
-                    } catch (IOException | InterruptedException e) {
-                        System.out.println(command + ": command not found");
+                    Path currentPath = Paths.get(System.getProperty("user.dir"));
+                    Path resolvedPath = currentPath.resolve(targetPath).normalize();
+                    File directory = resolvedPath.toFile();
+                    
+                    if (directory.exists() && directory.isDirectory()) {
+                        System.setProperty("user.dir", directory.getAbsolutePath());
+                    } else {
+                        System.err.println("cd: " + targetPath + ": No such file or directory");
+                    }
+                } else if (command.equals("type")) {
+                    String commandToCheck = commandTokens.size() > 1 ? commandTokens.get(1) : "";
+                    
+                    if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd")) {
+                        System.out.println(commandToCheck + " is a shell builtin");
+                    } else {
+                        String fullPath = findInPath(commandToCheck);
+                        if (fullPath != null) {
+                            System.out.println(commandToCheck + " is " + fullPath);
+                        } else {
+                            System.out.println(commandToCheck + ": not found");
+                        }
                     }
                 } else {
-                    System.out.println(command + ": command not found");
+                    String fullPath = findInPath(command);
+
+                    if (fullPath != null) {
+                        try {
+                            List<String> commandWithArgs = new ArrayList<>(commandTokens);
+                            ProcessBuilder processBuilder = new ProcessBuilder(commandWithArgs);
+                            processBuilder.directory(new File(System.getProperty("user.dir")));
+                            processBuilder.environment().put("PATH", System.getenv("PATH"));
+                            
+                            if (redirectFile != null) {
+                                processBuilder.redirectOutput(new File(redirectFile));
+                                processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            } else {
+                                processBuilder.inheritIO();
+                            }
+                            
+                            Process process = processBuilder.start();
+                            process.waitFor();
+                        } catch (IOException | InterruptedException e) {
+                            System.err.println(command + ": command not found");
+                        }
+                    } else {
+                        System.err.println(command + ": command not found");
+                    }
+                }
+            } finally {
+                if (fileOut != null) {
+                    fileOut.close();
+                    System.setOut(originalOut);
                 }
             }
         }
