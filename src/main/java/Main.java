@@ -65,9 +65,7 @@ public class Main {
                 } else {
                     System.out.println("cd: " + targetPath + ": No such file or directory");
                 }
-            } 
-            
-            else if (command.equals("type")) {
+            } else if (command.equals("type")) {
                 String commandToCheck = tokens.size() > 1 ? tokens.get(1) : "";
                 
                 if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd")) {
@@ -80,9 +78,7 @@ public class Main {
                         System.out.println(commandToCheck + ": not found");
                     }
                 }
-            } 
-
-            else {
+            } else {
                 String fullPath = findInPath(command);
 
                 if (fullPath != null) {
@@ -115,6 +111,7 @@ public class Main {
         List<String> tokens = new ArrayList<>();
         StringBuilder currentToken = new StringBuilder();
         boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
         boolean hasChars = false;
 
         for (int i = 0; i < input.length(); i++) {
@@ -127,9 +124,19 @@ public class Main {
                 } else {
                     currentToken.append(c);
                 }
+            } else if (inDoubleQuotes) {
+                if (c == '"') {
+                    inDoubleQuotes = false;
+                    hasChars = true;
+                } else {
+                    currentToken.append(c);
+                }
             } else {
                 if (c == '\'') {
                     inSingleQuotes = true;
+                    hasChars = true;
+                } else if (c == '"') {
+                    inDoubleQuotes = true;
                     hasChars = true;
                 } else if (Character.isWhitespace(c)) {
                     if (currentToken.length() > 0 || hasChars) {
