@@ -135,6 +135,8 @@ public class Main {
                     System.out.println(sb.toString());
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
+                } else if (command.equals("jobs")) {
+                    // Empty implementation for this stage
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
                     
@@ -157,7 +159,7 @@ public class Main {
                 } else if (command.equals("type")) {
                     String commandToCheck = commandTokens.size() > 1 ? commandTokens.get(1) : "";
                     
-                    if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd")) {
+                    if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd") || commandToCheck.equals("jobs")) {
                         System.out.println(commandToCheck + " is a shell builtin");
                     } else {
                         String fullPath = findInPath(commandToCheck);
