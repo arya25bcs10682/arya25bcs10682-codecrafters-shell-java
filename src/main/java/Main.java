@@ -38,6 +38,7 @@ public class Main {
             String redirectOutFile = null;
             String redirectErrFile = null;
             boolean appendOut = false;
+            boolean appendErr = false;
             int redirectIndex = -1;
 
             for (int i = 0; i < tokens.size(); i++) {
@@ -59,6 +60,14 @@ public class Main {
                 } else if (token.equals("2>")) {
                     if (i + 1 < tokens.size()) {
                         redirectErrFile = tokens.get(i + 1);
+                        appendErr = false;
+                        redirectIndex = i;
+                        break;
+                    }
+                } else if (token.equals("2>>")) {
+                    if (i + 1 < tokens.size()) {
+                        redirectErrFile = tokens.get(i + 1);
+                        appendErr = true;
                         redirectIndex = i;
                         break;
                     }
@@ -105,7 +114,7 @@ public class Main {
                     if (parent != null && !parent.exists()) {
                         parent.mkdirs();
                     }
-                    fileErr = new PrintStream(new FileOutputStream(file, false));
+                    fileErr = new PrintStream(new FileOutputStream(file, appendErr));
                     System.setErr(fileErr);
                 } catch (IOException e) {
                     System.setOut(originalOut);
@@ -169,7 +178,6 @@ public class Main {
                             processBuilder.environment().put("PATH", System.getenv("PATH"));
                             
                             if (redirectOutFile != null) {
-                                processBuilder.redirectOutput(ProcessBuilder.Redirect.to(new File(redirectOutFile)));
                                 if (appendOut) {
                                     processBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)));
                                 } else {
@@ -180,7 +188,11 @@ public class Main {
                             }
 
                             if (redirectErrFile != null) {
-                                processBuilder.redirectError(new File(redirectErrFile));
+                                if (appendErr) {
+                                    processBuilder.redirectError(ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)));
+                                } else {
+                                    processBuilder.redirectError(new File(redirectErrFile));
+                                }
                             } else {
                                 processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
                             }
