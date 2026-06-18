@@ -35,7 +35,9 @@ public class Main {
                 System.out.println(System.getProperty("user.dir"));
             } else if (input.startsWith("cd ")) {
                 String targetPath = input.substring(3).trim();
-                File directory = new File(targetPath);
+                Path currentPath = Paths.get(System.getProperty("user.dir"));
+                Path resolvedPath = currentPath.resolve(targetPath).normalize();
+                File directory = resolvedPath.toFile();
                 
                 if (directory.exists() && directory.isDirectory()) {
                     System.setProperty("user.dir", directory.getAbsolutePath());
