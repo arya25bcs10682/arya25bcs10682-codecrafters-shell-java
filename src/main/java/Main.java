@@ -21,7 +21,12 @@ public class Main {
                 break;
             }
 
-            System.out.println(input + ": command not found");
+            if (input.startsWith("echo ")) {
+                String arguments = input.substring(5);
+                System.out.println(arguments);
+            } else {
+                System.out.println(input + ": command not found");
+            }
         }
         
         scanner.close();
