@@ -132,7 +132,13 @@ public class Main {
                     currentToken.append(c);
                 }
             } else {
-                if (c == '\'') {
+                if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        i++;
+                        currentToken.append(input.charAt(i));
+                        hasChars = true;
+                    }
+                } else if (c == '\'') {
                     inSingleQuotes = true;
                     hasChars = true;
                 } else if (c == '"') {
