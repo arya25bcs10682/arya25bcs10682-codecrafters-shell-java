@@ -11,6 +11,21 @@ import java.util.Scanner;
 
 public class Main {
     private static int nextJobId = 1;
+    private static final List<BackgroundJob> activeJobs = new ArrayList<>();
+
+    private static class BackgroundJob {
+        int jobId;
+        long pid;
+        String commandString;
+        String status;
+
+        BackgroundJob(int jobId, long pid, String commandString) {
+            this.jobId = jobId;
+            this.pid = pid;
+            this.commandString = commandString;
+            this.status = "Running";
+        }
+    }
 
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
@@ -37,7 +52,6 @@ public class Main {
                 continue;
             }
 
-            // Check if the command should run in the background
             boolean isBackground = false;
             if (tokens.get(tokens.size() - 1).equals("&")) {
                 isBackground = true;
@@ -149,7 +163,13 @@ public class Main {
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
                 } else if (command.equals("jobs")) {
-                    // Empty implementation remains valid
+                    // List active background jobs matching requested layout specs
+                    for (int i = 0; i < activeJobs.size(); i++) {
+                        BackgroundJob job = activeJobs.get(i);
+                        // Field format: [id]+  Running<padded to 24 chars>cmd &
+                        String paddedStatus = String.format("%-24s", job.status);
+                        System.out.println("[" + job.jobId + "]+  " + paddedStatus + job.commandString + " &");
+                    }
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
                     
@@ -192,7 +212,6 @@ public class Main {
                             processBuilder.directory(new File(System.getProperty("user.dir")));
                             processBuilder.environment().put("PATH", System.getenv("PATH"));
                             
-                            // File Redirections override stream inheritance
                             if (redirectOutFile != null) {
                                 if (appendOut) {
                                     processBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)));
@@ -218,6 +237,17 @@ public class Main {
                             if (isBackground) {
                                 long pid = process.pid();
                                 System.out.println("[" + nextJobId + "] " + pid);
+                                
+                                // Reconstruct command context string representation for jobs array storage
+                                StringBuilder cmdStrBuilder = new StringBuilder();
+                                for (int i = 0; i < commandTokens.size(); i++) {
+                                    cmdStrBuilder.append(commandTokens.get(i));
+                                    if (i < commandTokens.size() - 1) {
+                                        cmdStrBuilder.append(" ");
+                                    }
+                                }
+                                
+                                activeJobs.add(new BackgroundJob(nextJobId, pid, cmdStrBuilder.toString()));
                                 nextJobId++;
                             } else {
                                 process.waitFor();
