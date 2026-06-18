@@ -192,6 +192,7 @@ public class Main {
                             processBuilder.directory(new File(System.getProperty("user.dir")));
                             processBuilder.environment().put("PATH", System.getenv("PATH"));
                             
+                            // File Redirections override stream inheritance
                             if (redirectOutFile != null) {
                                 if (appendOut) {
                                     processBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)));
@@ -215,11 +216,9 @@ public class Main {
                             Process process = processBuilder.start();
                             
                             if (isBackground) {
-                                // Print job format information: [jobId] pid
                                 long pid = process.pid();
                                 System.out.println("[" + nextJobId + "] " + pid);
                                 nextJobId++;
-                                // Intentionally bypass process.waitFor() to keep it running asynchronously
                             } else {
                                 process.waitFor();
                             }
