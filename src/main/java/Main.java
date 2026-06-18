@@ -1,24 +1,24 @@
-import java.util.Scanner;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Scanner;
 
 public class Main {
     public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
+        Scanner scanner = new Scanner(System.in);
 
         while (true) {
             System.out.print("$ ");
 
-            if (!sc.hasNextLine()) {
+            if (!scanner.hasNextLine()) {
                 break;
             }
 
-            String input = sc.nextLine().trim();
+            String input = scanner.nextLine().trim();
 
             if (input.isEmpty()) {
                 continue;
@@ -52,12 +52,13 @@ public class Main {
                 if (fullPath != null) {
                     try {
                         List<String> commandWithArgs = new ArrayList<>();
-                        commandWithArgs.add(fullPath);
+                        commandWithArgs.add(command);
                         for (int i = 1; i < parts.length; i++) {
                             commandWithArgs.add(parts[i]);
                         }
 
                         ProcessBuilder processBuilder = new ProcessBuilder(commandWithArgs);
+                        processBuilder.environment().put("PATH", System.getenv("PATH"));
                         processBuilder.inheritIO();
                         Process process = processBuilder.start();
                         process.waitFor();
@@ -70,7 +71,7 @@ public class Main {
             }
         }
         
-        sc.close();
+        scanner.close();
     }
 
     private static String findInPath(String command) {
