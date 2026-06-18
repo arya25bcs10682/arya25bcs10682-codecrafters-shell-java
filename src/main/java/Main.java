@@ -31,10 +31,12 @@ public class Main {
             if (input.startsWith("echo ")) {
                 String arguments = input.substring(5);
                 System.out.println(arguments);
+            } else if (input.equals("pwd")) {
+                System.out.println(System.getProperty("user.dir"));
             } else if (input.startsWith("type ")) {
                 String commandToCheck = input.substring(5).trim();
                 
-                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type")) {
+                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd")) {
                     System.out.println(commandToCheck + " is a shell builtin");
                 } else {
                     String fullPath = findInPath(commandToCheck);
