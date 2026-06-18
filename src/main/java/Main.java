@@ -35,6 +35,14 @@ public class Main {
                 System.out.println(System.getProperty("user.dir"));
             } else if (input.startsWith("cd ")) {
                 String targetPath = input.substring(3).trim();
+                
+                if (targetPath.equals("~")) {
+                    String homeDir = System.getenv("HOME");
+                    if (homeDir != null) {
+                        targetPath = homeDir;
+                    }
+                }
+
                 Path currentPath = Paths.get(System.getProperty("user.dir"));
                 Path resolvedPath = currentPath.resolve(targetPath).normalize();
                 File directory = resolvedPath.toFile();
