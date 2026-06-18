@@ -16,7 +16,11 @@ public class Main {
             if (input.isEmpty()) {
                 continue;
             }
-            
+
+            if (input.equals("exit") || input.startsWith("exit ")) {
+                break;
+            }
+
             System.out.println(input + ": command not found");
         }
         
