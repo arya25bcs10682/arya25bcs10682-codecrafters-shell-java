@@ -28,13 +28,26 @@ public class Main {
                 break;
             }
 
-            if (input.startsWith("echo ")) {
-                String arguments = input.substring(5);
-                System.out.println(arguments);
-            } else if (input.equals("pwd")) {
+            List<String> tokens = parseArguments(input);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+
+            String command = tokens.get(0);
+
+            if (command.equals("echo")) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i < tokens.size(); i++) {
+                    sb.append(tokens.get(i));
+                    if (i < tokens.size() - 1) {
+                        sb.append(" ");
+                    }
+                }
+                System.out.println(sb.toString());
+            } else if (command.equals("pwd")) {
                 System.out.println(System.getProperty("user.dir"));
-            } else if (input.startsWith("cd ")) {
-                String targetPath = input.substring(3).trim();
+            } else if (command.equals("cd")) {
+                String targetPath = tokens.size() > 1 ? tokens.get(1) : "";
                 
                 if (targetPath.equals("~")) {
                     String homeDir = System.getenv("HOME");
@@ -52,8 +65,10 @@ public class Main {
                 } else {
                     System.out.println("cd: " + targetPath + ": No such file or directory");
                 }
-            } else if (input.startsWith("type ")) {
-                String commandToCheck = input.substring(5).trim();
+            } 
+            
+            else if (command.equals("type")) {
+                String commandToCheck = tokens.size() > 1 ? tokens.get(1) : "";
                 
                 if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd") || commandToCheck.equals("cd")) {
                     System.out.println(commandToCheck + " is a shell builtin");
@@ -65,17 +80,17 @@ public class Main {
                         System.out.println(commandToCheck + ": not found");
                     }
                 }
-            } else {
-                String[] parts = input.split("\\s+");
-                String command = parts[0];
+            } 
+
+            else {
                 String fullPath = findInPath(command);
 
                 if (fullPath != null) {
                     try {
                         List<String> commandWithArgs = new ArrayList<>();
                         commandWithArgs.add(command);
-                        for (int i = 1; i < parts.length; i++) {
-                            commandWithArgs.add(parts[i]);
+                        for (int i = 1; i < tokens.size(); i++) {
+                            commandWithArgs.add(tokens.get(i));
                         }
 
                         ProcessBuilder processBuilder = new ProcessBuilder(commandWithArgs);
@@ -94,6 +109,45 @@ public class Main {
         }
         
         scanner.close();
+    }
+
+    private static List<String> parseArguments(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder currentToken = new StringBuilder();
+        boolean inSingleQuotes = false;
+        boolean hasChars = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (inSingleQuotes) {
+                if (c == '\'') {
+                    inSingleQuotes = false;
+                    hasChars = true;
+                } else {
+                    currentToken.append(c);
+                }
+            } else {
+                if (c == '\'') {
+                    inSingleQuotes = true;
+                    hasChars = true;
+                } else if (Character.isWhitespace(c)) {
+                    if (currentToken.length() > 0 || hasChars) {
+                        tokens.add(currentToken.toString());
+                        currentToken.setLength(0);
+                        hasChars = false;
+                    }
+                } else {
+                    currentToken.append(c);
+                }
+            }
+        }
+
+        if (currentToken.length() > 0 || hasChars) {
+            tokens.add(currentToken.toString());
+        }
+
+        return tokens;
     }
 
     private static String findInPath(String command) {
