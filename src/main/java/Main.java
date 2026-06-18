@@ -125,7 +125,19 @@ public class Main {
                     currentToken.append(c);
                 }
             } else if (inDoubleQuotes) {
-                if (c == '"') {
+                if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+                        if (next == '"' || next == '\\' || next == '$' || next == '`') {
+                            currentToken.append(next);
+                            i++;
+                        } else {
+                            currentToken.append(c);
+                        }
+                    } else {
+                        currentToken.append(c);
+                    }
+                } else if (c == '"') {
                     inDoubleQuotes = false;
                     hasChars = true;
                 } else {
