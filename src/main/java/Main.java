@@ -35,14 +35,21 @@ public class Main {
                 continue;
             }
 
-            String redirectFile = null;
+            String redirectOutFile = null;
+            String redirectErrFile = null;
             int redirectIndex = -1;
 
             for (int i = 0; i < tokens.size(); i++) {
                 String token = tokens.get(i);
                 if (token.equals(">") || token.equals("1>")) {
                     if (i + 1 < tokens.size()) {
-                        redirectFile = tokens.get(i + 1);
+                        redirectOutFile = tokens.get(i + 1);
+                        redirectIndex = i;
+                        break;
+                    }
+                } else if (token.equals("2>")) {
+                    if (i + 1 < tokens.size()) {
+                        redirectErrFile = tokens.get(i + 1);
                         redirectIndex = i;
                         break;
                     }
@@ -63,11 +70,13 @@ public class Main {
             String command = commandTokens.get(0);
 
             PrintStream originalOut = System.out;
+            PrintStream originalErr = System.err;
             PrintStream fileOut = null;
+            PrintStream fileErr = null;
 
-            if (redirectFile != null) {
+            if (redirectOutFile != null) {
                 try {
-                    File file = new File(redirectFile);
+                    File file = new File(redirectOutFile);
                     File parent = file.getParentFile();
                     if (parent != null && !parent.exists()) {
                         parent.mkdirs();
@@ -76,6 +85,22 @@ public class Main {
                     System.setOut(fileOut);
                 } catch (IOException e) {
                     System.err.println("Failed to redirect output: " + e.getMessage());
+                    continue;
+                }
+            }
+
+            if (redirectErrFile != null) {
+                try {
+                    File file = new File(redirectErrFile);
+                    File parent = file.getParentFile();
+                    if (parent != null && !parent.exists()) {
+                        parent.mkdirs();
+                    }
+                    fileErr = new PrintStream(new FileOutputStream(file, false));
+                    System.setErr(fileErr);
+                } catch (IOException e) {
+                    System.setOut(originalOut);
+                    System.err.println("Failed to redirect error: " + e.getMessage());
                     continue;
                 }
             }
@@ -134,11 +159,16 @@ public class Main {
                             processBuilder.directory(new File(System.getProperty("user.dir")));
                             processBuilder.environment().put("PATH", System.getenv("PATH"));
                             
-                            if (redirectFile != null) {
-                                processBuilder.redirectOutput(new File(redirectFile));
-                                processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            if (redirectOutFile != null) {
+                                processBuilder.redirectOutput(new File(redirectOutFile));
                             } else {
-                                processBuilder.inheritIO();
+                                processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            }
+
+                            if (redirectErrFile != null) {
+                                processBuilder.redirectError(new File(redirectErrFile));
+                            } else {
+                                processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
                             }
                             
                             Process process = processBuilder.start();
@@ -154,6 +184,10 @@ public class Main {
                 if (fileOut != null) {
                     fileOut.close();
                     System.setOut(originalOut);
+                }
+                if (fileErr != null) {
+                    fileErr.close();
+                    System.setErr(originalErr);
                 }
             }
         }
