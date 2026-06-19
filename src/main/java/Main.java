@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
 
@@ -18,12 +19,14 @@ public class Main {
         long pid;
         String commandString;
         String status;
+        Process process;
 
-        BackgroundJob(int jobId, long pid, String commandString) {
+        BackgroundJob(int jobId, long pid, String commandString, Process process) {
             this.jobId = jobId;
             this.pid = pid;
             this.commandString = commandString;
             this.status = "Running";
+            this.process = process;
         }
     }
 
@@ -164,18 +167,32 @@ public class Main {
                     System.out.println(System.getProperty("user.dir"));
                 } else if (command.equals("jobs")) {
                     int size = activeJobs.size();
-                    for (int i = 0; i < size; i++) {
-                        BackgroundJob job = activeJobs.get(i);
+                    Iterator<BackgroundJob> iterator = activeJobs.iterator();
+                    int index = 0;
+                    
+                    while (iterator.hasNext()) {
+                        BackgroundJob job = iterator.next();
                         
+                        if (!job.process.isAlive()) {
+                            job.status = "Done";
+                        }
+
                         char marker = ' ';
-                        if (i == size - 1) {
+                        if (index == size - 1) {
                             marker = '+';
-                        } else if (i == size - 2) {
+                        } else if (index == size - 2) {
                             marker = '-';
                         }
                         
                         String paddedStatus = String.format("%-24s", job.status);
-                        System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
+                        
+                        if (job.status.equals("Done")) {
+                            System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString);
+                            iterator.remove();
+                        } else {
+                            System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
+                        }
+                        index++;
                     }
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
@@ -243,7 +260,7 @@ public class Main {
                             
                             if (isBackground) {
                                 long pid = process.pid();
-                                System.out.println("[" + nextJobId + "] " + pid);
+                                System.out.println("[" + nextJobId + "] " + pid);     
                                 StringBuilder cmdStrBuilder = new StringBuilder();
                                 for (int i = 0; i < commandTokens.size(); i++) {
                                     cmdStrBuilder.append(commandTokens.get(i));
@@ -252,7 +269,7 @@ public class Main {
                                     }
                                 }
                                 
-                                activeJobs.add(new BackgroundJob(nextJobId, pid, cmdStrBuilder.toString()));
+                                activeJobs.add(new BackgroundJob(nextJobId, pid, cmdStrBuilder.toString(), process));
                                 nextJobId++;
                             } else {
                                 process.waitFor();
@@ -275,8 +292,6 @@ public class Main {
                 }
             }
         }
-        
-        scanner.close();
     }
 
     private static List<String> parseArguments(String input) {
