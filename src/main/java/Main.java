@@ -163,12 +163,19 @@ public class Main {
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
                 } else if (command.equals("jobs")) {
-                    // List active background jobs matching requested layout specs
-                    for (int i = 0; i < activeJobs.size(); i++) {
+                    int size = activeJobs.size();
+                    for (int i = 0; i < size; i++) {
                         BackgroundJob job = activeJobs.get(i);
-                        // Field format: [id]+  Running<padded to 24 chars>cmd &
+                        
+                        char marker = ' ';
+                        if (i == size - 1) {
+                            marker = '+';
+                        } else if (i == size - 2) {
+                            marker = '-';
+                        }
+                        
                         String paddedStatus = String.format("%-24s", job.status);
-                        System.out.println("[" + job.jobId + "]+  " + paddedStatus + job.commandString + " &");
+                        System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
                     }
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
@@ -237,8 +244,6 @@ public class Main {
                             if (isBackground) {
                                 long pid = process.pid();
                                 System.out.println("[" + nextJobId + "] " + pid);
-                                
-                                // Reconstruct command context string representation for jobs array storage
                                 StringBuilder cmdStrBuilder = new StringBuilder();
                                 for (int i = 0; i < commandTokens.size(); i++) {
                                     cmdStrBuilder.append(commandTokens.get(i));
