@@ -47,11 +47,8 @@ public class Main {
                 BackgroundJob job = activeJobs.get(i);
 
                 char marker = ' ';
-                if (i == size - 1) {
-                    marker = '+';
-                } else if (i == size - 2) {
-                    marker = '-';
-                }
+                if (i == size - 1) marker = '+';
+                else if (i == size - 2) marker = '-';
 
                 if (job.status.equals("Done")) {
                     String paddedStatus = String.format("%-24s", job.status);
@@ -69,18 +66,18 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
+        Scanner scanner = new Scanner(System.in);
 
         while (true) {
             reapCompletedJobs(true);
 
             System.out.print("$ ");
 
-            if (!sc.hasNextLine()) {
+            if (!scanner.hasNextLine()) {
                 break;
             }
 
-            String input = sc.nextLine().trim();
+            String input = scanner.nextLine().trim();
 
             if (input.isEmpty()) {
                 continue;
@@ -133,25 +130,38 @@ public class Main {
             try {
                 List<ProcessBuilder> builders = new ArrayList<>();
                 String redirectOutFile = null;
+                String redirectErrFile = null;
                 boolean appendOut = false;
+                boolean appendErr = false;
 
                 for (int stageIdx = 0; stageIdx < pipelineStages.size(); stageIdx++) {
                     List<String> stageTokens = pipelineStages.get(stageIdx);
                     List<String> cmdTokens = new ArrayList<>();
-                    
                     for (int i = 0; i < stageTokens.size(); i++) {
                         String t = stageTokens.get(i);
                         if (t.equals(">") || t.equals("1>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = false;
-                                break;
+                                i++; // Skip file argument
                             }
                         } else if (t.equals(">>") || t.equals("1>>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = true;
-                                break;
+                                i++;
+                            }
+                        } else if (t.equals("2>")) {
+                            if (i + 1 < stageTokens.size()) {
+                                redirectErrFile = stageTokens.get(i + 1);
+                                appendErr = false;
+                                i++;
+                            }
+                        } else if (t.equals("2>>")) {
+                            if (i + 1 < stageTokens.size()) {
+                                redirectErrFile = stageTokens.get(i + 1);
+                                appendErr = true;
+                                i++;
                             }
                         } else {
                             cmdTokens.add(t);
@@ -175,15 +185,33 @@ public class Main {
                     if (stageIdx == 0) {
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
                     }
+                    
                     if (stageIdx == pipelineStages.size() - 1) {
                         if (redirectOutFile != null) {
-                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) 
-                                                        : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
+                            File file = new File(redirectOutFile);
+                            File parent = file.getParentFile();
+                            if (parent != null && !parent.exists()) {
+                                parent.mkdirs();
+                            }
+                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(file) 
+                                                        : ProcessBuilder.Redirect.to(file));
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
                     }
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                    if (redirectErrFile != null) {
+                        File file = new File(redirectErrFile);
+                        File parent = file.getParentFile();
+                        if (parent != null && !parent.exists()) {
+                            parent.mkdirs();
+                        }
+                        pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(file) 
+                                                   : ProcessBuilder.Redirect.to(file));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
+
                     builders.add(pb);
                 }
 
@@ -220,7 +248,7 @@ public class Main {
                 }
 
             } catch (IOException | InterruptedException e) {
-                System.err.println("Pipeline execution failed: " + e.getMessage());
+                System.err.println("Execution failed: " + e.getMessage());
             }
         }
     }
