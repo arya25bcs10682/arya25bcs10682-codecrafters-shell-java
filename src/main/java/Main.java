@@ -1,5 +1,7 @@
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -7,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
-import java.util.concurrent.TimeUnit;
 
 public class Main {
     private static final List<BackgroundJob> activeJobs = new ArrayList<>();
@@ -16,7 +17,7 @@ public class Main {
         int jobId;
         String commandString;
         String status;
-        List<Process> processes;
+        List<Process> processes; // Track all processes in the pipeline
 
         BackgroundJob(int jobId, String commandString, List<Process> processes) {
             this.jobId = jobId;
@@ -25,19 +26,9 @@ public class Main {
             this.processes = processes;
         }
 
-        /**
-         * A pipeline job is alive if any process in its pipeline is still running.
-         * Uses a small grace period to eliminate race conditions with rapid test inputs.
-         */
+        // A pipeline job is alive if ANY process in the pipeline is still running
         boolean isAlive() {
             for (Process p : processes) {
-                try {
-                    // Give the process a tiny 15ms window to finish registering its exit 
-                    // if it is currently in the middle of tearing down.
-                    p.waitFor(15, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
                 if (p.isAlive()) {
                     return true;
                 }
@@ -47,22 +38,23 @@ public class Main {
     }
 
     private static void reapCompletedJobs(boolean isAutomaticPromptCheck) {
-        // 1. First pass: Update statuses for any processes that have finished running
         for (BackgroundJob job : activeJobs) {
             if (job.status.equals("Running") && !job.isAlive()) {
                 job.status = "Done";
             }
         }
 
-        // 2. If it's the automatic prompt check, print and evict 'Done' jobs immediately
         if (isAutomaticPromptCheck) {
             int size = activeJobs.size();
             for (int i = 0; i < size; i++) {
                 BackgroundJob job = activeJobs.get(i);
 
                 char marker = ' ';
-                if (i == size - 1) marker = '+';
-                else if (i == size - 2) marker = '-';
+                if (i == size - 1) {
+                    marker = '+';
+                } else if (i == size - 2) {
+                    marker = '-';
+                }
 
                 if (job.status.equals("Done")) {
                     String paddedStatus = String.format("%-24s", job.status);
@@ -72,7 +64,7 @@ public class Main {
 
             Iterator<BackgroundJob> iterator = activeJobs.iterator();
             while (iterator.hasNext()) {
-                if (iterator.next().status.equals("Done")) {
+                if (!iterator.next().isAlive()) {
                     iterator.remove();
                 }
             }
@@ -83,7 +75,6 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
-            // Reaping Point 1: Automatically check and print completed jobs BEFORE showing the prompt
             reapCompletedJobs(true);
 
             System.out.print("$ ");
@@ -147,40 +138,29 @@ public class Main {
             // Run pipeline stages via ProcessBuilder sequence
             try {
                 List<ProcessBuilder> builders = new ArrayList<>();
-                String redirectOutFile = null;
-                String redirectErrFile = null;
-                boolean appendOut = false;
-                boolean appendErr = false;
 
                 for (int stageIdx = 0; stageIdx < pipelineStages.size(); stageIdx++) {
+                    // FIX: Scoped redirection variables inside the loop per stage
+                    String redirectOutFile = null;
+                    boolean appendOut = false;
+
                     List<String> stageTokens = pipelineStages.get(stageIdx);
                     List<String> cmdTokens = new ArrayList<>();
                     
+                    // Look for redirection tokens inside the specific stage
                     for (int i = 0; i < stageTokens.size(); i++) {
                         String t = stageTokens.get(i);
                         if (t.equals(">") || t.equals("1>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = false;
-                                i++; 
+                                break;
                             }
                         } else if (t.equals(">>") || t.equals("1>>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = true;
-                                i++;
-                            }
-                        } else if (t.equals("2>")) {
-                            if (i + 1 < stageTokens.size()) {
-                                redirectErrFile = stageTokens.get(i + 1);
-                                appendErr = false;
-                                i++;
-                            }
-                        } else if (t.equals("2>>")) {
-                            if (i + 1 < stageTokens.size()) {
-                                redirectErrFile = stageTokens.get(i + 1);
-                                appendErr = true;
-                                i++;
+                                break;
                             }
                         } else {
                             cmdTokens.add(t);
@@ -201,36 +181,19 @@ public class Main {
                     pb.directory(new File(System.getProperty("user.dir")));
                     pb.environment().put("PATH", System.getenv("PATH"));
 
+                    // Setup system IO inherits for ends of the pipeline if no overrides occur
                     if (stageIdx == 0) {
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
                     }
-                    
                     if (stageIdx == pipelineStages.size() - 1) {
                         if (redirectOutFile != null) {
-                            File file = new File(redirectOutFile);
-                            File parent = file.getParentFile();
-                            if (parent != null && !parent.exists()) {
-                                parent.mkdirs();
-                            }
-                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(file) 
-                                                        : ProcessBuilder.Redirect.to(file));
+                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) 
+                                                        : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
                     }
-
-                    if (redirectErrFile != null) {
-                        File file = new File(redirectErrFile);
-                        File parent = file.getParentFile();
-                        if (parent != null && !parent.exists()) {
-                            parent.mkdirs();
-                        }
-                        pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(file) 
-                                                   : ProcessBuilder.Redirect.to(file));
-                    } else {
-                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                    }
-
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     builders.add(pb);
                 }
 
@@ -238,6 +201,7 @@ public class Main {
                     continue;
                 }
 
+                // Native pipeline executor: Pipes stdout(N) directly into stdin(N+1) concurrently
                 List<Process> processes = ProcessBuilder.startPipeline(builders);
 
                 if (isBackground) {
@@ -255,6 +219,7 @@ public class Main {
                     long leadPid = processes.get(0).pid();
                     System.out.println("[" + assignedJobId + "] " + leadPid);
 
+                    // Reconstruct command string
                     StringBuilder cmdStrBuilder = new StringBuilder();
                     for (int i = 0; i < tokens.size(); i++) {
                         cmdStrBuilder.append(tokens.get(i));
@@ -263,11 +228,19 @@ public class Main {
 
                     activeJobs.add(new BackgroundJob(assignedJobId, cmdStrBuilder.toString(), processes));
                 } else {
+                    // In foreground execution, block until the LAST command finishes
                     processes.get(processes.size() - 1).waitFor();
+
+                    // FIX: Actively clean up lingering upstream pipe commands (e.g., tail -f)
+                    for (Process p : processes) {
+                        if (p.isAlive()) {
+                            p.destroy();
+                        }
+                    }
                 }
 
             } catch (IOException | InterruptedException e) {
-                System.err.println("Execution failed: " + e.getMessage());
+                System.err.println("Pipeline execution failed: " + e.getMessage());
             }
         }
     }
@@ -283,10 +256,7 @@ public class Main {
         } else if (command.equals("pwd")) {
             System.out.println(System.getProperty("user.dir"));
         } else if (command.equals("jobs")) {
-            // Reaping Point 2: Sync and refresh statuses only without printing partial lists
             reapCompletedJobs(false);
-
-            // Print EVERYTHING (Running and Done) in a single unified, ordered pass
             int size = activeJobs.size();
             for (int i = 0; i < size; i++) {
                 BackgroundJob job = activeJobs.get(i);
@@ -301,8 +271,6 @@ public class Main {
                     System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
                 }
             }
-            
-            // Clean up reaped entries safely after they have been printed as part of the total snapshot
             Iterator<BackgroundJob> iterator = activeJobs.iterator();
             while (iterator.hasNext()) {
                 if (iterator.next().status.equals("Done")) {
@@ -381,6 +349,15 @@ public class Main {
     }
 
     private static String findInPath(String command) {
+        // FIX: Directly support absolute or relative paths gracefully
+        if (command.contains("/") || command.contains("\\")) {
+            Path p = Paths.get(command);
+            if (Files.exists(p) && Files.isExecutable(p)) {
+                return p.toAbsolutePath().toString();
+            }
+            return null;
+        }
+
         String pathEnv = System.getenv("PATH");
         if (pathEnv != null) {
             String[] directories = pathEnv.split(File.pathSeparator);
