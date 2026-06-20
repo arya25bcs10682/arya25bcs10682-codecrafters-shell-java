@@ -17,7 +17,7 @@ public class Main {
         int jobId;
         String commandString;
         String status;
-        List<Process> processes; // Track all processes in the pipeline
+        List<Process> processes; 
 
         BackgroundJob(int jobId, String commandString, List<Process> processes) {
             this.jobId = jobId;
@@ -26,7 +26,6 @@ public class Main {
             this.processes = processes;
         }
 
-        // A pipeline job is alive if ANY process in the pipeline is still running
         boolean isAlive() {
             for (Process p : processes) {
                 if (p.isAlive()) {
@@ -108,7 +107,6 @@ public class Main {
                 continue;
             }
 
-            // --- Pipeline Splitter Logic ---
             List<List<String>> pipelineStages = new ArrayList<>();
             List<String> currentStage = new ArrayList<>();
             
@@ -126,7 +124,6 @@ public class Main {
                 pipelineStages.add(currentStage);
             }
 
-            // Fallback for single builtins
             if (pipelineStages.size() == 1) {
                 String command = pipelineStages.get(0).get(0);
                 if (command.equals("echo") || command.equals("pwd") || command.equals("cd") || command.equals("type") || command.equals("jobs")) {
@@ -135,32 +132,46 @@ public class Main {
                 }
             }
 
-            // Run pipeline stages via ProcessBuilder sequence
             try {
                 List<ProcessBuilder> builders = new ArrayList<>();
 
                 for (int stageIdx = 0; stageIdx < pipelineStages.size(); stageIdx++) {
-                    // FIX: Scoped redirection variables inside the loop per stage
                     String redirectOutFile = null;
                     boolean appendOut = false;
+                    
+                    // Added tracking variables for stderr redirection
+                    String redirectErrFile = null;
+                    boolean appendErr = false;
 
                     List<String> stageTokens = pipelineStages.get(stageIdx);
                     List<String> cmdTokens = new ArrayList<>();
                     
-                    // Look for redirection tokens inside the specific stage
+                    // Fixed loop to check for both stdout and stderr without breaking early
                     for (int i = 0; i < stageTokens.size(); i++) {
                         String t = stageTokens.get(i);
                         if (t.equals(">") || t.equals("1>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = false;
-                                break;
+                                i++; 
                             }
                         } else if (t.equals(">>") || t.equals("1>>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = true;
-                                break;
+                                i++; 
+                            }
+                        } else if (t.equals("2>")) { // Handle stderr overwrite
+                            if (i + 1 < stageTokens.size()) {
+                                redirectErrFile = stageTokens.get(i + 1);
+                                appendErr = false;
+                                i++;
+                            }
+                        } else if (t.equals("2>>")) { // Handle stderr append
+                            if (i + 1 < stageTokens.size()) {
+                                redirectErrFile = stageTokens.get(i + 1);
+                                appendErr = true;
+                                i++;
                             }
                         } else {
                             cmdTokens.add(t);
@@ -181,19 +192,34 @@ public class Main {
                     pb.directory(new File(System.getProperty("user.dir")));
                     pb.environment().put("PATH", System.getenv("PATH"));
 
-                    // Setup system IO inherits for ends of the pipeline if no overrides occur
                     if (stageIdx == 0) {
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
                     }
                     if (stageIdx == pipelineStages.size() - 1) {
                         if (redirectOutFile != null) {
-                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) 
-                                                        : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
+                            File outFile = new File(redirectOutFile);
+                            File parent = outFile.getParentFile();
+                            if (parent != null && !parent.exists()) parent.mkdirs();
+
+                            pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(outFile) 
+                                                        : ProcessBuilder.Redirect.to(outFile));
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
                     }
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    
+                    // Apply stderr redirection configurations gracefully
+                    if (redirectErrFile != null) {
+                        File errFile = new File(redirectErrFile);
+                        File parent = errFile.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+
+                        pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(errFile) 
+                                                   : ProcessBuilder.Redirect.to(errFile));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    
                     builders.add(pb);
                 }
 
@@ -201,7 +227,6 @@ public class Main {
                     continue;
                 }
 
-                // Native pipeline executor: Pipes stdout(N) directly into stdin(N+1) concurrently
                 List<Process> processes = ProcessBuilder.startPipeline(builders);
 
                 if (isBackground) {
@@ -219,7 +244,6 @@ public class Main {
                     long leadPid = processes.get(0).pid();
                     System.out.println("[" + assignedJobId + "] " + leadPid);
 
-                    // Reconstruct command string
                     StringBuilder cmdStrBuilder = new StringBuilder();
                     for (int i = 0; i < tokens.size(); i++) {
                         cmdStrBuilder.append(tokens.get(i));
@@ -228,10 +252,8 @@ public class Main {
 
                     activeJobs.add(new BackgroundJob(assignedJobId, cmdStrBuilder.toString(), processes));
                 } else {
-                    // In foreground execution, block until the LAST command finishes
                     processes.get(processes.size() - 1).waitFor();
 
-                    // FIX: Actively clean up lingering upstream pipe commands (e.g., tail -f)
                     for (Process p : processes) {
                         if (p.isAlive()) {
                             p.destroy();
@@ -349,7 +371,6 @@ public class Main {
     }
 
     private static String findInPath(String command) {
-        // FIX: Directly support absolute or relative paths gracefully
         if (command.contains("/") || command.contains("\\")) {
             Path p = Paths.get(command);
             if (Files.exists(p) && Files.isExecutable(p)) {
