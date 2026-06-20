@@ -30,42 +30,36 @@ public class Main {
         }
     }
 
-
-    private static void reapCompletedJobs() {
-        boolean anyTerminated = false;
-        
+    private static void reapCompletedJobs(boolean isAutomaticPromptCheck) {
         for (BackgroundJob job : activeJobs) {
             if (job.status.equals("Running") && !job.process.isAlive()) {
                 job.status = "Done";
-                anyTerminated = true;
             }
         }
 
-        if (!anyTerminated) {
-            return;
-        }
-        int size = activeJobs.size();
-        for (int i = 0; i < size; i++) {
-            BackgroundJob job = activeJobs.get(i);
+        if (isAutomaticPromptCheck) {
+            int size = activeJobs.size();
+            for (int i = 0; i < size; i++) {
+                BackgroundJob job = activeJobs.get(i);
 
-            char marker = ' ';
-            if (i == size - 1) {
-                marker = '+';
-            } else if (i == size - 2) {
-                marker = '-';
+                char marker = ' ';
+                if (i == size - 1) {
+                    marker = '+';
+                } else if (i == size - 2) {
+                    marker = '-';
+                }
+
+                if (job.status.equals("Done")) {
+                    String paddedStatus = String.format("%-24s", job.status);
+                    System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString);
+                }
             }
 
-            String paddedStatus = String.format("%-24s", job.status);
-
-            if (job.status.equals("Done")) {
-                System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString);
-            }
-        }
-
-        Iterator<BackgroundJob> iterator = activeJobs.iterator();
-        while (iterator.hasNext()) {
-            if (iterator.next().status.equals("Done")) {
-                iterator.remove();
+            Iterator<BackgroundJob> iterator = activeJobs.iterator();
+            while (iterator.hasNext()) {
+                if (iterator.next().status.equals("Done")) {
+                    iterator.remove();
+                }
             }
         }
     }
@@ -74,7 +68,7 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
-            reapCompletedJobs();
+            reapCompletedJobs(true);
 
             System.out.print("$ ");
 
@@ -208,7 +202,7 @@ public class Main {
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
                 } else if (command.equals("jobs")) {
-                    reapCompletedJobs();
+                    reapCompletedJobs(false);
 
                     int size = activeJobs.size();
                     for (int i = 0; i < size; i++) {
@@ -222,7 +216,19 @@ public class Main {
                         }
 
                         String paddedStatus = String.format("%-24s", job.status);
-                        System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
+
+                        if (job.status.equals("Done")) {
+                            System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString);
+                        } else {
+                            System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
+                        }
+                    }
+
+                    Iterator<BackgroundJob> iterator = activeJobs.iterator();
+                    while (iterator.hasNext()) {
+                        if (iterator.next().status.equals("Done")) {
+                            iterator.remove();
+                        }
                     }
                 } else if (command.equals("cd")) {
                     String targetPath = commandTokens.size() > 1 ? commandTokens.get(1) : "";
