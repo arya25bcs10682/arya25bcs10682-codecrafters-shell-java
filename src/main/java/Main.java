@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 
 public class Main {
     private static final List<BackgroundJob> activeJobs = new ArrayList<>();
@@ -131,7 +133,21 @@ public class Main {
                 String command = pipelineStages.get(0).get(0);
                 if (command.equals("echo") || command.equals("pwd") || command.equals("cd") || command.equals("type")
                         || command.equals("jobs")) {
-                    executeBuiltinWithRedirection(command, pipelineStages.get(0)); // <-- changed
+                    executeBuiltinWithRedirection(command, pipelineStages.get(0));
+                    continue;
+                }
+            }
+
+            if (pipelineStages.size() > 1) {
+                boolean containsBuiltin = false;
+                for (List<String> stage : pipelineStages) {
+                    if (!stage.isEmpty() && isBuiltinCommand(stage.get(0))) {
+                        containsBuiltin = true;
+                        break;
+                    }
+                }
+                if (containsBuiltin) {
+                    executeMixedPipeline(pipelineStages);
                     continue;
                 }
             }
@@ -342,6 +358,183 @@ public class Main {
                 fileOutStream.close();
             if (fileErrStream != null)
                 fileErrStream.close();
+        }
+    }
+
+    private static boolean isBuiltinCommand(String cmd) {
+        return cmd.equals("echo") || cmd.equals("pwd") || cmd.equals("cd")
+                || cmd.equals("type") || cmd.equals("jobs");
+    }
+
+    private static void executeMixedPipeline(List<List<String>> pipelineStages) {
+        byte[] pipeInput = null; // null only on the very first stage (means: inherit real stdin)
+
+        for (int stageIdx = 0; stageIdx < pipelineStages.size(); stageIdx++) {
+            boolean isFirstStage = (stageIdx == 0);
+            boolean isLastStage = (stageIdx == pipelineStages.size() - 1);
+
+            List<String> stageTokens = pipelineStages.get(stageIdx);
+            List<String> cmdTokens = new ArrayList<>();
+            String redirectOutFile = null;
+            boolean appendOut = false;
+            String redirectErrFile = null;
+            boolean appendErr = false;
+
+            for (int i = 0; i < stageTokens.size(); i++) {
+                String t = stageTokens.get(i);
+                if (t.equals(">") || t.equals("1>")) {
+                    if (i + 1 < stageTokens.size()) {
+                        redirectOutFile = stageTokens.get(++i);
+                        appendOut = false;
+                    }
+                } else if (t.equals(">>") || t.equals("1>>")) {
+                    if (i + 1 < stageTokens.size()) {
+                        redirectOutFile = stageTokens.get(++i);
+                        appendOut = true;
+                    }
+                } else if (t.equals("2>")) {
+                    if (i + 1 < stageTokens.size()) {
+                        redirectErrFile = stageTokens.get(++i);
+                        appendErr = false;
+                    }
+                } else if (t.equals("2>>")) {
+                    if (i + 1 < stageTokens.size()) {
+                        redirectErrFile = stageTokens.get(++i);
+                        appendErr = true;
+                    }
+                } else {
+                    cmdTokens.add(t);
+                }
+            }
+
+            if (cmdTokens.isEmpty())
+                continue;
+
+            String cmd = cmdTokens.get(0);
+
+            if (isBuiltinCommand(cmd)) {
+                pipeInput = runBuiltinInPipeline(cmd, cmdTokens, isLastStage,
+                        redirectOutFile, appendOut, redirectErrFile, appendErr);
+            } else {
+                pipeInput = runExternalInPipeline(cmdTokens, isFirstStage, isLastStage, pipeInput,
+                        redirectOutFile, appendOut, redirectErrFile, appendErr);
+            }
+        }
+    }
+
+    private static byte[] runBuiltinInPipeline(String cmd, List<String> cmdTokens, boolean isLastStage,
+            String redirectOutFile, boolean appendOut, String redirectErrFile, boolean appendErr) {
+
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        PrintStream newOut = originalOut;
+        PrintStream newErr = originalErr;
+        ByteArrayOutputStream captureBuffer = null;
+
+        try {
+            if (redirectOutFile != null) {
+                File outFile = new File(redirectOutFile);
+                File parent = outFile.getParentFile();
+                if (parent != null && !parent.exists())
+                    parent.mkdirs();
+                newOut = new PrintStream(new FileOutputStream(outFile, appendOut));
+            } else if (!isLastStage) {
+                captureBuffer = new ByteArrayOutputStream();
+                newOut = new PrintStream(captureBuffer);
+            }
+            // else: last stage, no redirect -> keep writing to the real terminal
+            // (originalOut)
+
+            if (redirectErrFile != null) {
+                File errFile = new File(redirectErrFile);
+                File parent = errFile.getParentFile();
+                if (parent != null && !parent.exists())
+                    parent.mkdirs();
+                newErr = new PrintStream(new FileOutputStream(errFile, appendErr));
+            }
+
+            System.setOut(newOut);
+            System.setErr(newErr);
+
+            executeBuiltin(cmd, cmdTokens);
+
+        } catch (IOException e) {
+            System.err.println(cmd + ": " + e.getMessage());
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+            if (newOut != originalOut)
+                newOut.close();
+            if (newErr != originalErr)
+                newErr.close();
+        }
+
+        return captureBuffer != null ? captureBuffer.toByteArray() : new byte[0];
+    }
+
+    private static byte[] runExternalInPipeline(List<String> cmdTokens, boolean isFirstStage, boolean isLastStage,
+            byte[] pipeInput, String redirectOutFile, boolean appendOut, String redirectErrFile, boolean appendErr) {
+
+        String resolvedPath = findInPath(cmdTokens.get(0));
+        if (resolvedPath == null) {
+            System.err.println(cmdTokens.get(0) + ": command not found");
+            return new byte[0];
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(cmdTokens);
+        pb.directory(new File(System.getProperty("user.dir")));
+        pb.environment().put("PATH", System.getenv("PATH"));
+
+        boolean needsStdinPipe = !(isFirstStage && pipeInput == null);
+        pb.redirectInput(needsStdinPipe ? ProcessBuilder.Redirect.PIPE : ProcessBuilder.Redirect.INHERIT);
+
+        if (isLastStage) {
+            if (redirectOutFile != null) {
+                File outFile = new File(redirectOutFile);
+                File parent = outFile.getParentFile();
+                if (parent != null && !parent.exists())
+                    parent.mkdirs();
+                pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(outFile)
+                        : ProcessBuilder.Redirect.to(outFile));
+            } else {
+                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+        } else {
+            pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
+        }
+
+        if (redirectErrFile != null) {
+            File errFile = new File(redirectErrFile);
+            File parent = errFile.getParentFile();
+            if (parent != null && !parent.exists())
+                parent.mkdirs();
+            pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(errFile)
+                    : ProcessBuilder.Redirect.to(errFile));
+        } else {
+            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        try {
+            Process process = pb.start();
+
+            if (needsStdinPipe) {
+                try (OutputStream os = process.getOutputStream()) {
+                    if (pipeInput != null)
+                        os.write(pipeInput);
+                }
+            }
+
+            byte[] output = new byte[0];
+            if (!isLastStage) {
+                output = process.getInputStream().readAllBytes();
+            }
+
+            process.waitFor();
+            return output;
+
+        } catch (IOException | InterruptedException e) {
+            System.err.println("Pipeline execution failed: " + e.getMessage());
+            return new byte[0];
         }
     }
 
