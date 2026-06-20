@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
+import java.util.concurrent.TimeUnit;
 
 public class Main {
     private static final List<BackgroundJob> activeJobs = new ArrayList<>();
@@ -24,8 +25,19 @@ public class Main {
             this.processes = processes;
         }
 
+        /**
+         * A pipeline job is alive if any process in its pipeline is still running.
+         * Uses a small grace period to eliminate race conditions with rapid test inputs.
+         */
         boolean isAlive() {
             for (Process p : processes) {
+                try {
+                    // Give the process a tiny 15ms window to finish registering its exit 
+                    // if it is currently in the middle of tearing down.
+                    p.waitFor(15, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 if (p.isAlive()) {
                     return true;
                 }
@@ -35,12 +47,14 @@ public class Main {
     }
 
     private static void reapCompletedJobs(boolean isAutomaticPromptCheck) {
+        // 1. First pass: Update statuses for any processes that have finished running
         for (BackgroundJob job : activeJobs) {
             if (job.status.equals("Running") && !job.isAlive()) {
                 job.status = "Done";
             }
         }
 
+        // 2. If it's the automatic prompt check, print and evict 'Done' jobs immediately
         if (isAutomaticPromptCheck) {
             int size = activeJobs.size();
             for (int i = 0; i < size; i++) {
@@ -58,7 +72,7 @@ public class Main {
 
             Iterator<BackgroundJob> iterator = activeJobs.iterator();
             while (iterator.hasNext()) {
-                if (!iterator.next().isAlive()) {
+                if (iterator.next().status.equals("Done")) {
                     iterator.remove();
                 }
             }
@@ -69,6 +83,7 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
+            // Reaping Point 1: Automatically check and print completed jobs BEFORE showing the prompt
             reapCompletedJobs(true);
 
             System.out.print("$ ");
@@ -102,6 +117,7 @@ public class Main {
                 continue;
             }
 
+            // --- Pipeline Splitter Logic ---
             List<List<String>> pipelineStages = new ArrayList<>();
             List<String> currentStage = new ArrayList<>();
             
@@ -119,6 +135,7 @@ public class Main {
                 pipelineStages.add(currentStage);
             }
 
+            // Fallback for single builtins
             if (pipelineStages.size() == 1) {
                 String command = pipelineStages.get(0).get(0);
                 if (command.equals("echo") || command.equals("pwd") || command.equals("cd") || command.equals("type") || command.equals("jobs")) {
@@ -127,6 +144,7 @@ public class Main {
                 }
             }
 
+            // Run pipeline stages via ProcessBuilder sequence
             try {
                 List<ProcessBuilder> builders = new ArrayList<>();
                 String redirectOutFile = null;
@@ -137,13 +155,14 @@ public class Main {
                 for (int stageIdx = 0; stageIdx < pipelineStages.size(); stageIdx++) {
                     List<String> stageTokens = pipelineStages.get(stageIdx);
                     List<String> cmdTokens = new ArrayList<>();
+                    
                     for (int i = 0; i < stageTokens.size(); i++) {
                         String t = stageTokens.get(i);
                         if (t.equals(">") || t.equals("1>")) {
                             if (i + 1 < stageTokens.size()) {
                                 redirectOutFile = stageTokens.get(i + 1);
                                 appendOut = false;
-                                i++; // Skip file argument
+                                i++; 
                             }
                         } else if (t.equals(">>") || t.equals("1>>")) {
                             if (i + 1 < stageTokens.size()) {
@@ -264,7 +283,10 @@ public class Main {
         } else if (command.equals("pwd")) {
             System.out.println(System.getProperty("user.dir"));
         } else if (command.equals("jobs")) {
+            // Reaping Point 2: Sync and refresh statuses only without printing partial lists
             reapCompletedJobs(false);
+
+            // Print EVERYTHING (Running and Done) in a single unified, ordered pass
             int size = activeJobs.size();
             for (int i = 0; i < size; i++) {
                 BackgroundJob job = activeJobs.get(i);
@@ -279,6 +301,8 @@ public class Main {
                     System.out.println("[" + job.jobId + "]" + marker + "  " + paddedStatus + job.commandString + " &");
                 }
             }
+            
+            // Clean up reaped entries safely after they have been printed as part of the total snapshot
             Iterator<BackgroundJob> iterator = activeJobs.iterator();
             while (iterator.hasNext()) {
                 if (iterator.next().status.equals("Done")) {
