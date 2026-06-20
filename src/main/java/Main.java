@@ -474,7 +474,7 @@ public class Main {
     }
 
     private static String findInPath(String command) {
-        if (command.contains("/") || command.contains("\\")) {
+        if (command.contains("/")) {
             Path p = Paths.get(command);
             if (Files.exists(p) && Files.isExecutable(p)) {
                 return p.toAbsolutePath().toString();
