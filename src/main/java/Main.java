@@ -191,7 +191,6 @@ public class Main {
                         builders.clear();
                         break;
                     }
-                    cmdTokens.set(0, resolvedPath);
 
                     ProcessBuilder pb = new ProcessBuilder(cmdTokens);
                     pb.directory(new File(System.getProperty("user.dir")));
