@@ -131,7 +131,7 @@ public class Main {
                 String command = pipelineStages.get(0).get(0);
                 if (command.equals("echo") || command.equals("pwd") || command.equals("cd") || command.equals("type")
                         || command.equals("jobs")) {
-                    executeBuiltin(command, pipelineStages.get(0));
+                    executeBuiltinWithRedirection(command, pipelineStages.get(0)); // <-- changed
                     continue;
                 }
             }
@@ -272,6 +272,77 @@ public class Main {
             } catch (IOException | InterruptedException e) {
                 System.err.println("Pipeline execution failed: " + e.getMessage());
             }
+        }
+    }
+
+    private static void executeBuiltinWithRedirection(String command, List<String> rawTokens) {
+        List<String> cmdTokens = new ArrayList<>();
+        String redirectOutFile = null;
+        boolean appendOut = false;
+        String redirectErrFile = null;
+        boolean appendErr = false;
+
+        for (int i = 0; i < rawTokens.size(); i++) {
+            String t = rawTokens.get(i);
+            if (t.equals(">") || t.equals("1>")) {
+                if (i + 1 < rawTokens.size()) {
+                    redirectOutFile = rawTokens.get(++i);
+                    appendOut = false;
+                }
+            } else if (t.equals(">>") || t.equals("1>>")) {
+                if (i + 1 < rawTokens.size()) {
+                    redirectOutFile = rawTokens.get(++i);
+                    appendOut = true;
+                }
+            } else if (t.equals("2>")) {
+                if (i + 1 < rawTokens.size()) {
+                    redirectErrFile = rawTokens.get(++i);
+                    appendErr = false;
+                }
+            } else if (t.equals("2>>")) {
+                if (i + 1 < rawTokens.size()) {
+                    redirectErrFile = rawTokens.get(++i);
+                    appendErr = true;
+                }
+            } else {
+                cmdTokens.add(t);
+            }
+        }
+
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        PrintStream fileOutStream = null;
+        PrintStream fileErrStream = null;
+
+        try {
+            if (redirectOutFile != null) {
+                File outFile = new File(redirectOutFile);
+                File parent = outFile.getParentFile();
+                if (parent != null && !parent.exists())
+                    parent.mkdirs();
+                fileOutStream = new PrintStream(new FileOutputStream(outFile, appendOut));
+                System.setOut(fileOutStream);
+            }
+            if (redirectErrFile != null) {
+                File errFile = new File(redirectErrFile);
+                File parent = errFile.getParentFile();
+                if (parent != null && !parent.exists())
+                    parent.mkdirs();
+                fileErrStream = new PrintStream(new FileOutputStream(errFile, appendErr));
+                System.setErr(fileErrStream);
+            }
+
+            executeBuiltin(command, cmdTokens);
+
+        } catch (IOException e) {
+            System.err.println(command + ": " + e.getMessage());
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+            if (fileOutStream != null)
+                fileOutStream.close();
+            if (fileErrStream != null)
+                fileErrStream.close();
         }
     }
 
