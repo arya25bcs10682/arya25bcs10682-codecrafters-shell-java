@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
-    private static int nextJobId = 1;
     private static final List<BackgroundJob> activeJobs = new ArrayList<>();
 
     private static class BackgroundJob {
@@ -295,8 +294,19 @@ public class Main {
                             Process process = processBuilder.start();
                             
                             if (isBackground) {
+                                int assignedJobId = 1;
+                                if (!activeJobs.isEmpty()) {
+                                    int maxId = 0;
+                                    for (BackgroundJob activeJob : activeJobs) {
+                                        if (activeJob.jobId > maxId) {
+                                            maxId = activeJob.jobId;
+                                        }
+                                    }
+                                    assignedJobId = maxId + 1;
+                                }
+
                                 long pid = process.pid();
-                                System.out.println("[" + nextJobId + "] " + pid);
+                                System.out.println("[" + assignedJobId + "] " + pid);
                                 
                                 StringBuilder cmdStrBuilder = new StringBuilder();
                                 for (int i = 0; i < commandTokens.size(); i++) {
@@ -306,8 +316,7 @@ public class Main {
                                     }
                                 }
                                 
-                                activeJobs.add(new BackgroundJob(nextJobId, pid, cmdStrBuilder.toString(), process));
-                                nextJobId++;
+                                activeJobs.add(new BackgroundJob(assignedJobId, pid, cmdStrBuilder.toString(), process));
                             } else {
                                 process.waitFor();
                             }
